@@ -1,63 +1,66 @@
 "use server"
 
-import { getSupabaseServerClient } from "@/lib/supabase/server"
 import { revalidatePath } from "next/cache"
+import { db } from "@/lib/db"
 
 export async function createCommunication(formData: FormData) {
-  const supabase = await getSupabaseServerClient()
+    const communication = {
+        risk_id: Number(formData.get("risk_id")),
+        recipient: formData.get("recipient") as string,
+        channel: formData.get("channel") as string,
+        communication_date: formData.get("communication_date") as string,
+        message: formData.get("message") as string,
+        response: formData.get("response") as string | null,
+        status: formData.get("status") as string,
+    }
 
-  const communication = {
-    risk_id: Number.parseInt(formData.get("risk_id") as string),
-    recipient: formData.get("recipient") as string,
-    channel: formData.get("channel") as string,
-    communication_date: formData.get("communication_date") as string,
-    message: formData.get("message") as string,
-    response: (formData.get("response") as string) || null,
-    status: formData.get("status") as string,
-  }
+    await db.query(
+        `INSERT INTO risk_communications
+     (risk_id, recipient, channel, communication_date, message, response, status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [
+            communication.risk_id,
+            communication.recipient,
+            communication.channel,
+            communication.communication_date,
+            communication.message,
+            communication.response,
+            communication.status,
+        ],
+    )
 
-  const { error } = await supabase.from("risk_communications").insert(communication)
-
-  if (error) {
-    return { success: false, error: error.message }
-  }
-
-  revalidatePath("/communications")
-  return { success: true }
+    revalidatePath("/communications")
+    return { success: true }
 }
 
 export async function updateCommunication(id: number, formData: FormData) {
-  const supabase = await getSupabaseServerClient()
+    const communication = {
+        risk_id: Number(formData.get("risk_id")),
+        recipient: formData.get("recipient") as string,
+        channel: formData.get("channel") as string,
+        communication_date: formData.get("communication_date") as string,
+        message: formData.get("message") as string,
+        response: formData.get("response") as string | null,
+        status: formData.get("status") as string,
+    }
 
-  const communication = {
-    risk_id: Number.parseInt(formData.get("risk_id") as string),
-    recipient: formData.get("recipient") as string,
-    channel: formData.get("channel") as string,
-    communication_date: formData.get("communication_date") as string,
-    message: formData.get("message") as string,
-    response: (formData.get("response") as string) || null,
-    status: formData.get("status") as string,
-  }
+    await db.query(
+        `UPDATE risk_communications
+     SET risk_id=$1, recipient=$2, channel=$3, communication_date=$4,
+         message=$5, response=$6, status=$7
+     WHERE id=$8`,
+        [
+            communication.risk_id,
+            communication.recipient,
+            communication.channel,
+            communication.communication_date,
+            communication.message,
+            communication.response,
+            communication.status,
+            id,
+        ],
+    )
 
-  const { error } = await supabase.from("risk_communications").update(communication).eq("id", id)
-
-  if (error) {
-    return { success: false, error: error.message }
-  }
-
-  revalidatePath("/communications")
-  return { success: true }
-}
-
-export async function deleteCommunication(id: number) {
-  const supabase = await getSupabaseServerClient()
-
-  const { error } = await supabase.from("risk_communications").delete().eq("id", id)
-
-  if (error) {
-    return { success: false, error: error.message }
-  }
-
-  revalidatePath("/communications")
-  return { success: true }
+    revalidatePath("/communications")
+    return { success: true }
 }

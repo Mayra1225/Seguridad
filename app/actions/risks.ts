@@ -1,119 +1,128 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
-import { getSupabaseServerClient } from "@/lib/supabase/server"
+import pool from "@/lib/db"
 
 export async function createRisk(formData: FormData) {
-  try {
-    const supabase = await getSupabaseServerClient()
+    try {
+        const probability = Number(formData.get("probability"))
+        const impact = Number(formData.get("impact"))
 
-    const probability = Number.parseInt(formData.get("probability") as string)
-    const impact = Number.parseInt(formData.get("impact") as string)
+        const riskData = {
+            name: formData.get("name") as string,
+            description: formData.get("description") as string,
+            asset_id: formData.get("asset_id") as string,
+            threat_id: formData.get("threat_id") as string,
+            vulnerability_id: formData.get("vulnerability_id") as string,
+            probability,
+            impact,
+            status: "identified",
+        }
 
-    const riskData = {
-      name: formData.get("name") as string,
-      description: formData.get("description") as string,
-      asset_id: formData.get("asset_id") as string,
-      threat_id: formData.get("threat_id") as string,
-      vulnerability_id: formData.get("vulnerability_id") as string,
-      probability,
-      impact,
-      status: "identified",
+        if (!riskData.name || !riskData.asset_id || !riskData.threat_id || !riskData.vulnerability_id) {
+            return { success: false, error: "Todos los campos obligatorios deben ser completados" }
+        }
+
+        if (probability < 1 || probability > 5 || impact < 1 || impact > 5) {
+            return { success: false, error: "Probabilidad e impacto deben estar entre 1 y 5" }
+        }
+
+        const { rows } = await pool.query(
+            `
+      INSERT INTO risks
+      (name, description, asset_id, threat_id, vulnerability_id, probability, impact, status)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+      RETURNING *
+      `,
+            [
+                riskData.name,
+                riskData.description,
+                riskData.asset_id,
+                riskData.threat_id,
+                riskData.vulnerability_id,
+                riskData.probability,
+                riskData.impact,
+                riskData.status,
+            ]
+        )
+
+        const risk = rows[0]
+
+        // Associate existing controls
+        const controls = formData.getAll("controls")
+        if (controls.length > 0) {
+            for (const controlId of controls) {
+                await pool.query(
+                    `
+          INSERT INTO risk_controls (risk_id, control_id)
+          VALUES ($1,$2)
+          ON CONFLICT DO NOTHING
+          `,
+                    [risk.id, controlId]
+                )
+            }
+        }
+
+        revalidatePath("/risks")
+        return { success: true, data: risk }
+    } catch (error) {
+        console.error("Unexpected error:", error)
+        return { success: false, error: "Error inesperado al crear el riesgo" }
     }
-
-    // Validation
-    if (!riskData.name || !riskData.asset_id || !riskData.threat_id || !riskData.vulnerability_id) {
-      return { success: false, error: "Todos los campos obligatorios deben ser completados" }
-    }
-
-    if (probability < 1 || probability > 5 || impact < 1 || impact > 5) {
-      return { success: false, error: "Probabilidad e impacto deben estar entre 1 y 5" }
-    }
-
-    const { data: risk, error: riskError } = await supabase.from("risks").insert(riskData).select().single()
-
-    if (riskError) {
-      console.error("Error creating risk:", riskError)
-      return { success: false, error: "Error al crear el riesgo" }
-    }
-
-    // Associate existing controls if any
-    const controls = formData.getAll("controls")
-    if (controls.length > 0) {
-      const controlLinks = controls.map((controlId) => ({
-        risk_id: risk.id,
-        control_id: controlId as string,
-      }))
-
-      await supabase.from("risk_controls").insert(controlLinks)
-    }
-
-    revalidatePath("/risks")
-    return { success: true, data: risk }
-  } catch (error) {
-    console.error("Unexpected error:", error)
-    return { success: false, error: "Error inesperado al crear el riesgo" }
-  }
 }
 
 export async function updateRisk(id: string, formData: FormData) {
-  try {
-    const supabase = await getSupabaseServerClient()
+    try {
+        const probability = Number(formData.get("probability"))
+        const impact = Number(formData.get("impact"))
 
-    const probability = Number.parseInt(formData.get("probability") as string)
-    const impact = Number.parseInt(formData.get("impact") as string)
+        if (probability < 1 || probability > 5 || impact < 1 || impact > 5) {
+            return { success: false, error: "Probabilidad e impacto deben estar entre 1 y 5" }
+        }
 
-    const riskData = {
-      name: formData.get("name") as string,
-      description: formData.get("description") as string,
-      asset_id: formData.get("asset_id") as string,
-      threat_id: formData.get("threat_id") as string,
-      vulnerability_id: formData.get("vulnerability_id") as string,
-      probability,
-      impact,
-      status: formData.get("status") as string,
-      updated_at: new Date().toISOString(),
+        await pool.query(
+            `
+      UPDATE risks
+      SET name=$1,
+          description=$2,
+          asset_id=$3,
+          threat_id=$4,
+          vulnerability_id=$5,
+          probability=$6,
+          impact=$7,
+          status=$8,
+          updated_at=NOW()
+      WHERE id=$9
+      `,
+            [
+                formData.get("name"),
+                formData.get("description"),
+                formData.get("asset_id"),
+                formData.get("threat_id"),
+                formData.get("vulnerability_id"),
+                probability,
+                impact,
+                formData.get("status"),
+                id,
+            ]
+        )
+
+        revalidatePath("/risks")
+        return { success: true }
+    } catch (error) {
+        console.error("Unexpected error:", error)
+        return { success: false, error: "Error inesperado al actualizar el riesgo" }
     }
-
-    // Validation
-    if (!riskData.name || !riskData.asset_id || !riskData.threat_id || !riskData.vulnerability_id) {
-      return { success: false, error: "Todos los campos obligatorios deben ser completados" }
-    }
-
-    if (probability < 1 || probability > 5 || impact < 1 || impact > 5) {
-      return { success: false, error: "Probabilidad e impacto deben estar entre 1 y 5" }
-    }
-
-    const { error } = await supabase.from("risks").update(riskData).eq("id", id)
-
-    if (error) {
-      console.error("Error updating risk:", error)
-      return { success: false, error: "Error al actualizar el riesgo" }
-    }
-
-    revalidatePath("/risks")
-    return { success: true }
-  } catch (error) {
-    console.error("Unexpected error:", error)
-    return { success: false, error: "Error inesperado al actualizar el riesgo" }
-  }
 }
 
 export async function deleteRisk(id: string) {
-  try {
-    const supabase = await getSupabaseServerClient()
+    try {
+        await pool.query("DELETE FROM risks WHERE id=$1", [id])
 
-    const { error } = await supabase.from("risks").delete().eq("id", id)
-
-    if (error) {
-      console.error("Error deleting risk:", error)
-      return { success: false, error: "Error al eliminar el riesgo" }
+        revalidatePath("/risks")
+        return { success: true }
+    } catch (error) {
+        console.error("Unexpected error:", error)
+        return { success: false, error: "Error inesperado al eliminar el riesgo" }
     }
-
-    revalidatePath("/risks")
-    return { success: true }
-  } catch (error) {
-    console.error("Unexpected error:", error)
-    return { success: false, error: "Error inesperado al eliminar el riesgo" }
-  }
 }

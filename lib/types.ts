@@ -20,7 +20,7 @@ export interface Threat {
   description: string | null
   type: string | null
   created_at: string
-}
+} 
 
 export interface Vulnerability {
   id: string
